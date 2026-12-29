@@ -109,6 +109,17 @@ class DatabaseBuffer extends TraceBuffer
         });
     }
 
+    public function newest(): ?string
+    {
+        $row = $this->master(function (Connection $db) {
+            return (new Query())->from($this->table())->select('payload')
+                ->orderBy(['created_at' => SORT_DESC, 'id' => SORT_DESC])->limit(1)->one($db);
+        });
+        $payload = is_array($row) ? base64_decode((string) $row['payload'], true) : false;
+
+        return $payload === false ? null : $payload;
+    }
+
     public function claim(string $token): ?array
     {
         $now = time();

@@ -7,11 +7,16 @@ namespace Perfbase\Yii2\console;
 use Perfbase\SDK\Exception\PerfbaseException;
 use Perfbase\Yii2\Buffer\BufferException;
 use Perfbase\Yii2\PerfbaseComponent;
+use Perfbase\Yii2\Profiling\AbstractProfiler;
+use Perfbase\Yii2\Support\CommandLine;
+use Perfbase\Yii2\Support\TraceText;
 use yii\console\Controller;
 use yii\console\ExitCode;
+use yii\console\Request;
+use yii\console\Response;
 
 /**
- * Sends and clears the buffered traces. Never profiled itself.
+ * Sends, clears and shows traces. Never profiled itself.
  */
 class PerfbaseController extends Controller
 {
@@ -24,6 +29,9 @@ class PerfbaseController extends Controller
     /** @var bool Delete without asking (clear). */
     public $force = false;
 
+    /** @var string Run this command, print its trace and send nothing (show). */
+    public $run = '';
+
     /**
      * @param string $actionID
      * @return array<int, string>
@@ -33,7 +41,8 @@ class PerfbaseController extends Controller
         return array_merge(
             parent::options($actionID),
             $actionID === 'sync' ? ['dryRun'] : [],
-            $actionID === 'clear' ? ['force'] : []
+            $actionID === 'clear' ? ['force'] : [],
+            $actionID === 'show' ? ['run'] : []
         );
     }
 
@@ -112,6 +121,95 @@ class PerfbaseController extends Controller
         }
 
         return ExitCode::OK;
+    }
+
+    /**
+     * Prints what a trace holds, without sending it.
+     */
+    public function actionShow(): int
+    {
+        if (!function_exists('perfbase_decode')) {
+            return $this->refused('The installed Perfbase extension cannot print traces. Update it, then try again.');
+        }
+
+        $status = ExitCode::OK;
+        $failure = null;
+
+        if ($this->run !== '') {
+            $traces = AbstractProfiler::capture(function () use (&$status, &$failure): void {
+                try {
+                    $status = $this->runCommand($this->run);
+                } catch (\Throwable $e) {
+                    // Its trace is printed first.
+                    $failure = $e;
+                }
+            });
+            if ($traces === [] && $failure === null) {
+                return $this->refused(
+                    'Nothing was recorded. See "enabled", "include" and "exclude" of the perfbase component.'
+                );
+            }
+        } else {
+            try {
+                $buffer = $this->perfbase->getBuffer();
+                if ($buffer === null) {
+                    return $this->refused(
+                        'Traces are sent at once, so none is waiting. Name a command: yii perfbase/show --run="..."'
+                    );
+                }
+                $newest = $buffer->newest();
+            } catch (BufferException $e) {
+                return $this->failed($e->getMessage());
+            } catch (\Throwable $e) {
+                return $this->failed(sprintf('reading failed (%s).', get_class($e)));
+            }
+            if ($newest === null) {
+                $this->stdout("No trace is waiting.\n");
+                return ExitCode::OK;
+            }
+            $traces = [$newest];
+        }
+
+        foreach ($traces as $payload) {
+            $trace = perfbase_decode($payload);
+            if ($trace === false) {
+                return $this->refused('The trace is damaged.');
+            }
+            foreach (TraceText::lines($trace) as $line) {
+                $this->stdout($line . "\n");
+            }
+        }
+
+        if ($failure !== null) {
+            throw $failure;
+        }
+
+        return $status;
+    }
+
+    /** As `yii` itself would run the line, in this process. */
+    private function runCommand(string $line): int
+    {
+        [$route, $params] = (new Request(['params' => CommandLine::split($line)]))->resolve();
+        if (!$this->interactive) {
+            $params += ['interactive' => false];
+        }
+
+        /** @var \yii\console\Application $app */
+        $app = \Yii::$app;
+
+        return $this->perfbase->asOwnRun(static function () use ($app, $route, $params): int {
+            $result = $app->runAction($route, $params);
+
+            return $result instanceof Response ? $result->exitStatus : (int) $result;
+        });
+    }
+
+    private function refused(string $message): int
+    {
+        $this->stderr($message . "\n");
+
+        return ExitCode::UNSPECIFIED_ERROR;
     }
 
     private function failed(string $message): int

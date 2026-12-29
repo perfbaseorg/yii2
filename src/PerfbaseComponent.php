@@ -114,6 +114,15 @@ class PerfbaseComponent extends Component implements BootstrapInterface
         return TraceBuffer::make($this->getConfig(), $this->getErrorHandler());
     }
 
+    /**
+     * @internal For `perfbase/show`.
+     * @param callable(): int $run
+     */
+    public function asOwnRun(callable $run): int
+    {
+        return $this->getBootstrapper()->asOwnRun($run);
+    }
+
     public function createSender(TraceBuffer $buffer): Sender
     {
         $config = $this->getClientProvider()->createSdkConfig();

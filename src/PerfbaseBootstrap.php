@@ -12,6 +12,7 @@ use yii\base\ActionEvent;
 use yii\base\Application as BaseApplication;
 use yii\base\Event;
 use yii\base\ErrorHandler;
+use yii\base\ExitException;
 use yii\console\Application as ConsoleApplication;
 use yii\console\controllers\MigrateController;
 use yii\web\Application as WebApplication;
@@ -54,6 +55,45 @@ class PerfbaseBootstrap
                     $this->finalizeLifecycle($app);
                 });
             }
+        }
+    }
+
+    /**
+     * Run a console command as a run of its own, for `perfbase/show`.
+     *
+     * @param callable(): int $run Returns the command's status
+     */
+    public function asOwnRun(callable $run): int
+    {
+        $outer = $this->activeLifecycle;
+        // handleBeforeAction() starts a new one for the command.
+        $this->activeLifecycle = null;
+        $status = 1;
+
+        try {
+            $status = $run();
+        } catch (ExitException $e) {
+            $status = (int) $e->statusCode;
+        } catch (\Throwable $e) {
+            $this->withActive(static function (AbstractProfiler $lifecycle) use ($e): void {
+                $lifecycle->setException($e);
+            });
+            throw $e;
+        } finally {
+            $this->withActive(static function (AbstractProfiler $lifecycle) use ($status): void {
+                $lifecycle->setExitCode($status);
+                $lifecycle->stopProfiling();
+            });
+            $this->activeLifecycle = $outer;
+        }
+
+        return $status;
+    }
+
+    private function withActive(callable $use): void
+    {
+        if ($this->activeLifecycle !== null) {
+            $use($this->activeLifecycle);
         }
     }
 
