@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Perfbase\Yii2;
 
 use Perfbase\SDK\FeatureFlags;
+use Perfbase\Yii2\Buffer\Sender;
+use Perfbase\Yii2\Buffer\TraceBuffer;
 use Perfbase\Yii2\Support\ConfigNormalizer;
 use Perfbase\Yii2\Support\PerfbaseClientProvider;
 use Perfbase\Yii2\Support\PerfbaseErrorHandler;
@@ -68,13 +70,61 @@ class PerfbaseComponent extends Component implements BootstrapInterface
         'console' => self::DEFAULT_CONSOLE_EXCLUDES,
     ];
 
+    /**
+     * When and how finished traces are sent. `mode`: `sync` sends each trace as
+     * soon as it is finished; `database` and `file` keep it for
+     * `yii perfbase/sync`. A fuller buffer than `max_megabytes` drops new
+     * traces, traces older than `max_age_hours` are deleted unsent. Keys that
+     * are left out keep their defaults.
+     *
+     * @var array<string, mixed>|null
+     */
+    public $sending = [
+        'mode' => 'sync',
+        'max_megabytes' => 100,
+        'max_age_hours' => 24,
+        'database' => ['connection' => 'db', 'table' => '{{%perfbase_traces}}'],
+        'file' => ['path' => '@runtime/perfbase'],
+    ];
+
+    /** @var self|null The component last bootstrapped, for the migration. */
+    private static ?self $current = null;
+
     private ?PerfbaseClientProvider $clientProvider = null;
     private ?PerfbaseErrorHandler $errorHandler = null;
     private ?PerfbaseBootstrap $bootstrapper = null;
 
     public function bootstrap($app): void
     {
+        self::$current = $this;
         $this->getBootstrapper()->bootstrap($app);
+    }
+
+    /** @internal */
+    public static function current(): ?self
+    {
+        return self::$current;
+    }
+
+    /**
+     * Where traces wait for `yii perfbase/sync`, or null when they are sent at once.
+     */
+    public function getBuffer(): ?TraceBuffer
+    {
+        return TraceBuffer::make($this->getConfig(), $this->getErrorHandler());
+    }
+
+    public function createSender(TraceBuffer $buffer): Sender
+    {
+        $config = $this->getClientProvider()->createSdkConfig();
+
+        return new Sender(
+            $buffer,
+            $config->getApiUrl(),
+            (string) $config->getApiKey(),
+            $config->getTimeout(),
+            $config->getProxy()
+        );
     }
 
     public function getClientProvider(): PerfbaseClientProvider
@@ -124,6 +174,7 @@ class PerfbaseComponent extends Component implements BootstrapInterface
             'proxy' => ConfigNormalizer::stringOrNull($this->proxy),
             'flags' => ConfigNormalizer::int($this->flags, FeatureFlags::DefaultFlags),
             'app_version' => ConfigNormalizer::string($this->app_version),
+            'sending' => $this->normalizeSending($this->sending),
             'include' => [
                 'http' => $this->normalizeFilters($include['http'] ?? ['*']),
                 'console' => $this->normalizeFilters($include['console'] ?? ['*']),
@@ -155,6 +206,36 @@ class PerfbaseComponent extends Component implements BootstrapInterface
         }
 
         return $this->bootstrapper;
+    }
+
+    /**
+     * @param mixed $sending
+     * @return array<string, mixed>
+     */
+    private function normalizeSending($sending): array
+    {
+        $given = is_array($sending) ? $sending : [];
+        $database = is_array($given['database'] ?? null) ? $given['database'] : [];
+        $file = is_array($given['file'] ?? null) ? $given['file'] : [];
+
+        $mode = $sending === null || is_array($sending)
+            ? ConfigNormalizer::string($given['mode'] ?? null, 'sync')
+            : 'invalid';
+
+        $number = static function ($value, int $default): float {
+            return is_numeric($value) && $value > 0 ? (float) $value : (float) $default;
+        };
+
+        return [
+            'mode' => $mode,
+            'max_megabytes' => $number($given['max_megabytes'] ?? null, 100),
+            'max_age_hours' => $number($given['max_age_hours'] ?? null, 24),
+            'connection' => is_object($database['connection'] ?? null) || is_array($database['connection'] ?? null)
+                ? $database['connection']
+                : ConfigNormalizer::string($database['connection'] ?? null, 'db'),
+            'table' => ConfigNormalizer::string($database['table'] ?? null, '{{%perfbase_traces}}'),
+            'path' => ConfigNormalizer::string($file['path'] ?? null, '@runtime/perfbase'),
+        ];
     }
 
     /**

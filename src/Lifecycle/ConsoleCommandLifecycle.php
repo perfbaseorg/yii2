@@ -8,6 +8,7 @@ use Perfbase\Yii2\PerfbaseComponent;
 use Perfbase\Yii2\Profiling\AbstractProfiler;
 use Perfbase\Yii2\Support\FilterMatcher;
 use Perfbase\Yii2\Support\SpanNaming;
+use Perfbase\Yii2\console\PerfbaseController;
 use yii\base\Action;
 use yii\console\Application;
 
@@ -33,7 +34,8 @@ class ConsoleCommandLifecycle extends AbstractProfiler
 
     protected function shouldProfile(): bool
     {
-        if (!(bool) ($this->config['enabled'] ?? false)) {
+        // Sending would make a new trace each time, so no setting can include it.
+        if (!(bool) ($this->config['enabled'] ?? false) || $this->action->controller instanceof PerfbaseController) {
             return false;
         }
 

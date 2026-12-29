@@ -7,11 +7,13 @@ namespace Perfbase\Yii2;
 use Perfbase\Yii2\Lifecycle\ConsoleCommandLifecycle;
 use Perfbase\Yii2\Lifecycle\HttpRequestLifecycle;
 use Perfbase\Yii2\Profiling\AbstractProfiler;
+use Perfbase\Yii2\console\PerfbaseController;
 use yii\base\ActionEvent;
 use yii\base\Application as BaseApplication;
 use yii\base\Event;
 use yii\base\ErrorHandler;
 use yii\console\Application as ConsoleApplication;
+use yii\console\controllers\MigrateController;
 use yii\web\Application as WebApplication;
 
 class PerfbaseBootstrap
@@ -33,6 +35,10 @@ class PerfbaseBootstrap
 
         $this->bootstrapped = true;
 
+        if ($app instanceof ConsoleApplication) {
+            $this->registerCommands($app);
+        }
+
         $app->on(BaseApplication::EVENT_BEFORE_ACTION, function (ActionEvent $event) use ($app): void {
             $this->handleBeforeAction($app, $event);
         });
@@ -49,6 +55,32 @@ class PerfbaseBootstrap
                 });
             }
         }
+    }
+
+    /**
+     * `yii perfbase/sync` and `perfbase/clear`, and in database mode the
+     * package's migration for `yii migrate`.
+     */
+    private function registerCommands(ConsoleApplication $app): void
+    {
+        if (!isset($app->controllerMap['perfbase'])) {
+            $app->controllerMap['perfbase'] = ['class' => PerfbaseController::class, 'perfbase' => $this->component];
+        }
+
+        // Yii finds namespaced migrations through an alias of the namespace.
+        \Yii::setAlias('@Perfbase/Yii2', __DIR__);
+
+        $sending = $this->component->getConfig()['sending'];
+        if ($sending['mode'] !== 'database') {
+            return;
+        }
+
+        $migrate = $app->controllerMap['migrate'] ?? MigrateController::class;
+        $migrate = is_array($migrate) ? $migrate : ['class' => $migrate];
+        $namespaces = (array) ($migrate['migrationNamespaces'] ?? []);
+        $namespaces[] = 'Perfbase\\Yii2\\migrations';
+        $migrate['migrationNamespaces'] = array_values(array_unique($namespaces));
+        $app->controllerMap['migrate'] = $migrate;
     }
 
     private function handleBeforeAction(BaseApplication $app, ActionEvent $event): void
