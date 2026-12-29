@@ -16,6 +16,24 @@ class FileBuffer extends TraceBuffer
 {
     private const NAME = '/^((\d{16})-[0-9a-f-]+\.trace)(?:\.claim-(\d+)-(\w+))?$/D';
 
+    /** What write() names a file before it is complete: the trace's id and `.tmp`. */
+    private const TEMPORARY = '/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/D';
+
+    /**
+     * Each server has a folder of its own, so its size is cached under its own key.
+     *
+     * @return array<int, string>
+     */
+    protected function bytesKey(): array
+    {
+        return ['perfbase-buffer-bytes', 'file', $this->host(), $this->directory()];
+    }
+
+    protected function host(): string
+    {
+        return (string) gethostname();
+    }
+
     public function location(): string
     {
         return $this->directory();
@@ -123,6 +141,7 @@ class FileBuffer extends TraceBuffer
                 || !is_string($header['t'] ?? null)
                 || $payload === ''
                 || ($header['s'] ?? null) !== strlen($payload)
+                || self::header($header) === null
             ) {
                 @unlink($mine);
                 $damaged++;
@@ -239,16 +258,18 @@ class FileBuffer extends TraceBuffer
         return $files;
     }
 
-    /** @return array<int, string> */
+    /**
+     * Only our own: the folder may be shared with something else.
+     *
+     * @return array<int, string>
+     */
     private function temporaryFiles(): array
     {
         $directory = $this->directory();
         $names = is_dir($directory) ? (@scandir($directory) ?: []) : [];
         $paths = [];
-        foreach ($names as $name) {
-            if (substr($name, -4) === '.tmp') {
-                $paths[] = $directory . '/' . $name;
-            }
+        foreach (preg_grep(self::TEMPORARY, $names) ?: [] as $name) {
+            $paths[] = $directory . '/' . $name;
         }
 
         return $paths;
