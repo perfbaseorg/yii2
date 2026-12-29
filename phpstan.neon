@@ -4,6 +4,7 @@ parameters:
         - src
         - tests
     scanFiles:
+        - vendor/perfbase/php-sdk/perfbase_extension_stubs.php
         - vendor/yiisoft/yii2/Yii.php
     parallel:
         maximumNumberOfProcesses: 1
