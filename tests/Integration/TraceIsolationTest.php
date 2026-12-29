@@ -120,6 +120,19 @@ class TraceIsolationTest extends TestCase
         );
     }
 
+    public function test_name_of_an_anonymous_exception_holds_no_path(): void
+    {
+        $http = $this->useClient([]);
+        $profiler = $this->profiler();
+        $profiler->startProfiling();
+        $profiler->setException(new class ('x') extends \RuntimeException {
+        });
+        $profiler->stopProfiling();
+
+        $name = json_decode($http->bodies[0], true)['attributes']['exception'];
+        self::assertStringEndsWith('@anonymous', $name);
+    }
+
     /**
      * @param array<int, int|\Throwable> $answers
      */
