@@ -56,7 +56,7 @@ class ConsoleEventFlowTest extends TestCase
         $app->getErrorHandler()->exception = new \RuntimeException('command failed');
         $app->trigger(Application::EVENT_AFTER_REQUEST);
 
-        self::assertSame('command failed', $client->attributes['exception']);
+        self::assertSame(\RuntimeException::class, $client->attributes['exception']);
         self::assertSame(1, $client->submitCalls);
     }
 

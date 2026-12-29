@@ -57,7 +57,7 @@ class WebEventFlowTest extends TestCase
         $app->getResponse()->setStatusCode(500);
         $app->trigger(Application::EVENT_AFTER_REQUEST);
 
-        self::assertSame('boom', $client->attributes['exception']);
+        self::assertSame(\RuntimeException::class, $client->attributes['exception']);
         self::assertSame('500', $client->attributes['http_status_code']);
         self::assertSame(1, $client->submitCalls);
         self::assertSame(0, $client->resetCalls);
