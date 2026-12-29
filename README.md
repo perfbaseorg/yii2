@@ -126,7 +126,7 @@ HTTP profiling is attached through Yii2 application events:
 
 - `EVENT_BEFORE_ACTION` creates and starts the HTTP lifecycle
 - `EVENT_AFTER_REQUEST` finalizes and submits
-- Yii2 error-handler state is consulted during finalization to attach exception context
+- Yii2 error-handler state is consulted during finalization; the `exception` attribute holds the exception class name, never its message
 
 Attributes include:
 
@@ -175,7 +175,7 @@ Console profiling is attached through the same application-level event strategy:
 
 - `EVENT_BEFORE_ACTION` creates and starts the console lifecycle
 - `EVENT_AFTER_REQUEST` finalizes and submits
-- the Yii2 error handler is consulted to attach exception context when present
+- the Yii2 error handler is consulted when present; the `exception` attribute holds the exception class name, never its message
 
 Console attributes include:
 
@@ -233,6 +233,8 @@ The adapter fails open by design:
 - invalid SDK configuration becomes a no-op
 - missing extension becomes a no-op
 - submit failures, including exceptions thrown by the SDK while submitting, do not break the Yii application
+- the trace is cleared when a profile stops, also after a failed upload, so it is not carried into the next one
+- the extension holds one trace per process: a profile started while another is running (for example a console application run inside a web request) is recorded as part of the outer trace
 
 Behavior:
 

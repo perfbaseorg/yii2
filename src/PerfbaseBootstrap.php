@@ -97,12 +97,13 @@ class PerfbaseBootstrap
                     $this->activeLifecycle->setExitCode($exitCode);
                 }
             }
-
-            $this->activeLifecycle->stopProfiling();
         } catch (\Throwable $throwable) {
             $this->component->getErrorHandler()->handle($throwable, 'yii2_finalize');
         } finally {
+            // Stopping also clears the trace, so it must run even if the above threw.
+            $lifecycle = $this->activeLifecycle;
             $this->activeLifecycle = null;
+            $lifecycle->stopProfiling();
         }
     }
 
